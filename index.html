@@ -1,0 +1,1025 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>SC-DATA · Smart Campus ETL Pipeline</title>
+  <meta name="description" content="Smart Campus Data & AI Assistant – ETL Ingestion Engine. Upload CSV akademik, jalankan pipeline ETL, dan monitor database langsung di browser." />
+
+  <!-- Google Fonts -->
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet" />
+
+  <!-- PapaParse - CSV parsing -->
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/PapaParse/5.4.1/papaparse.min.js"></script>
+
+  <!-- AlaSQL - in-browser SQL engine -->
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/alasql/4.2.5/alasql.min.js"></script>
+
+  <style>
+    :root {
+      --bg-primary:    #0a0e1a;
+      --bg-secondary:  #0f1528;
+      --bg-card:       rgba(255,255,255,0.04);
+      --bg-card-hover: rgba(255,255,255,0.07);
+      --border:        rgba(255,255,255,0.08);
+      --border-accent: rgba(99,179,237,0.35);
+      --accent-blue:   #63b3ed;
+      --accent-purple: #9f7aea;
+      --accent-cyan:   #4fd1c5;
+      --accent-green:  #48bb78;
+      --accent-amber:  #f6ad55;
+      --accent-red:    #fc8181;
+      --text-primary:  #e2e8f0;
+      --text-secondary:#94a3b8;
+      --text-muted:    #64748b;
+      --blue-glow:     0 0 30px rgba(99,179,237,0.2);
+      --sidebar-width: 280px;
+    }
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+    html, body {
+      font-family: 'Inter', sans-serif;
+      background: var(--bg-primary);
+      color: var(--text-primary);
+      min-height: 100vh;
+      overflow-x: hidden;
+    }
+
+    /* Layout */
+    .app-shell { display: flex; min-height: 100vh; }
+
+    /* Sidebar */
+    .sidebar {
+      width: var(--sidebar-width);
+      min-width: var(--sidebar-width);
+      background: var(--bg-secondary);
+      border-right: 1px solid var(--border);
+      padding: 1.5rem 1rem;
+      display: flex;
+      flex-direction: column;
+      overflow-y: auto;
+      position: sticky;
+      top: 0;
+      height: 100vh;
+    }
+    .sidebar-brand { text-align: center; margin-bottom: 1.8rem; }
+    .sidebar-icon  { font-size: 2.5rem; margin-bottom: 0.3rem; }
+    .sidebar-title {
+      font-size: 1.1rem; font-weight: 800;
+      background: linear-gradient(90deg,#63b3ed,#9f7aea);
+      -webkit-background-clip: text; -webkit-text-fill-color: transparent; background-clip: text;
+    }
+    .sidebar-version { font-size: 0.7rem; color: var(--text-muted); margin-top: 0.2rem; }
+
+    .section-label {
+      font-size: 0.68rem; font-weight: 700; text-transform: uppercase;
+      letter-spacing: 0.12em; color: var(--text-muted);
+      margin-bottom: 0.8rem; margin-top: 1.2rem;
+      display: flex; align-items: center; gap: 0.4rem;
+    }
+    .section-label::after { content: ''; flex: 1; height: 1px; background: var(--border); }
+
+    .schema-pill {
+      background: rgba(99,179,237,0.08);
+      border: 1px solid rgba(99,179,237,0.15);
+      border-radius: 8px; padding: 0.5rem 0.8rem; margin-bottom: 0.4rem;
+    }
+    .schema-pill-name { font-size: 0.82rem; font-weight: 600; color: var(--accent-blue); }
+    .schema-pill-cols { font-size: 0.65rem; color: var(--text-muted); font-family: 'JetBrains Mono', monospace; margin-top: 0.2rem; line-height: 1.5; }
+
+    .glass-card {
+      background: var(--bg-card); border: 1px solid var(--border);
+      border-radius: 12px; padding: 1rem; transition: all 0.2s ease;
+    }
+    .glass-card:hover { background: var(--bg-card-hover); border-color: var(--border-accent); box-shadow: var(--blue-glow); }
+
+    .file-status-pill {
+      display: inline-flex; align-items: center; gap: 0.35rem;
+      padding: 0.25rem 0.7rem; border-radius: 999px;
+      font-size: 0.72rem; font-weight: 600; margin: 0.18rem 0.1rem; transition: all 0.2s;
+    }
+    .pill-success { background: rgba(72,187,120,0.15); border: 1px solid rgba(72,187,120,0.3);  color: #48bb78; }
+    .pill-warning { background: rgba(246,173,85,0.15);  border: 1px solid rgba(246,173,85,0.3);  color: #f6ad55; }
+    .pill-failed  { background: rgba(252,129,129,0.15); border: 1px solid rgba(252,129,129,0.3); color: #fc8181; }
+    .pill-pending { background: rgba(148,163,184,0.1);  border: 1px solid rgba(148,163,184,0.2); color: #94a3b8; }
+
+    /* Main area */
+    .main-area { flex: 1; padding: 2rem 2.5rem 4rem; max-width: 1300px; overflow-x: hidden; }
+
+    /* Hero */
+    .sc-hero {
+      background: linear-gradient(135deg,rgba(99,179,237,0.12) 0%,rgba(159,122,234,0.10) 50%,rgba(79,209,197,0.08) 100%);
+      border: 1px solid var(--border-accent); border-radius: 20px;
+      padding: 2.5rem 3rem; margin-bottom: 2rem; position: relative; overflow: hidden;
+    }
+    .sc-hero::before {
+      content: ''; position: absolute; top: -60%; right: -10%;
+      width: 380px; height: 380px;
+      background: radial-gradient(circle,rgba(99,179,237,0.15) 0%,transparent 70%);
+      border-radius: 50%; pointer-events: none;
+    }
+    .sc-hero-title {
+      font-size: 2.3rem; font-weight: 800;
+      background: linear-gradient(90deg,#63b3ed,#9f7aea,#4fd1c5);
+      -webkit-background-clip: text; -webkit-text-fill-color: transparent; background-clip: text;
+      margin-bottom: 0.5rem; line-height: 1.2;
+    }
+    .sc-hero-subtitle { color: var(--text-secondary); font-size: 1rem; }
+    .sc-version-badge {
+      display: inline-block; background: rgba(99,179,237,0.15);
+      border: 1px solid rgba(99,179,237,0.3); color: var(--accent-blue);
+      font-size: 0.68rem; font-weight: 600; padding: 0.2rem 0.6rem;
+      border-radius: 20px; margin-top: 0.8rem; font-family: 'JetBrains Mono', monospace; letter-spacing: 0.05em;
+    }
+
+    /* Tabs */
+    .tabs-bar {
+      display: flex; gap: 0.25rem; background: var(--bg-secondary);
+      border-radius: 12px; padding: 0.25rem; border: 1px solid var(--border);
+      margin-bottom: 2rem; width: fit-content;
+    }
+    .tab-btn {
+      border: none; background: transparent; color: var(--text-secondary);
+      font-family: 'Inter', sans-serif; font-size: 0.85rem; font-weight: 600;
+      padding: 0.6rem 1.4rem; border-radius: 8px; cursor: pointer; transition: all 0.2s ease;
+    }
+    .tab-btn:hover { color: var(--text-primary); background: rgba(255,255,255,0.05); }
+    .tab-btn.active {
+      background: linear-gradient(135deg,rgba(99,179,237,0.25),rgba(159,122,234,0.2));
+      color: var(--accent-blue); border: 1px solid rgba(99,179,237,0.3);
+    }
+    .tab-panel { display: none; }
+    .tab-panel.active { display: block; }
+
+    .sect-label {
+      font-size: 0.7rem; font-weight: 700; text-transform: uppercase;
+      letter-spacing: 0.12em; color: var(--text-muted); margin-bottom: 1rem; margin-top: 1.5rem;
+      display: flex; align-items: center; gap: 0.5rem;
+    }
+    .sect-label::after { content:''; flex:1; height:1px; background:var(--border); }
+
+    /* Drop zone */
+    .drop-zone {
+      border: 2px dashed var(--border-accent); border-radius: 14px;
+      background: rgba(99,179,237,0.04); padding: 2.5rem;
+      text-align: center; cursor: pointer; transition: all 0.2s ease; position: relative;
+    }
+    .drop-zone:hover, .drop-zone.drag-over { border-color: var(--accent-blue); background: rgba(99,179,237,0.09); }
+    .drop-zone input[type="file"] { position: absolute; inset: 0; opacity: 0; cursor: pointer; }
+    .drop-icon  { font-size: 2.5rem; margin-bottom: 0.6rem; }
+    .drop-title { font-weight: 600; font-size: 1rem; color: var(--text-primary); margin-bottom: 0.3rem; }
+    .drop-sub   { font-size: 0.82rem; color: var(--text-muted); }
+
+    /* File grid */
+    .file-grid { display: grid; grid-template-columns: repeat(auto-fill,minmax(160px,1fr)); gap: 1rem; margin-top: 1rem; }
+    .file-card {
+      background: var(--bg-card); border: 1px solid var(--border);
+      border-radius: 12px; padding: 1rem; text-align: center; transition: all 0.2s; position: relative;
+    }
+    .file-card:hover { background: var(--bg-card-hover); border-color: var(--border-accent); }
+    .file-card-icon { font-size: 1.5rem; }
+    .file-card-name { font-weight: 700; color: var(--accent-blue); font-size: 0.85rem; margin-top: 0.3rem; }
+    .file-card-size { font-size: 0.68rem; color: var(--text-muted); margin-top: 0.15rem; }
+    .file-card-remove {
+      position: absolute; top: 0.4rem; right: 0.5rem;
+      background: none; border: none; color: var(--accent-red);
+      cursor: pointer; font-size: 0.9rem; opacity: 0.5; transition: opacity 0.2s;
+    }
+    .file-card-remove:hover { opacity: 1; }
+
+    /* Buttons */
+    .btn {
+      border: none; border-radius: 10px; font-family: 'Inter', sans-serif;
+      font-weight: 600; font-size: 0.9rem; cursor: pointer; padding: 0.7rem 1.6rem;
+      transition: all 0.2s ease; display: inline-flex; align-items: center; gap: 0.5rem;
+    }
+    .btn-primary {
+      background: linear-gradient(135deg,#63b3ed,#9f7aea); color: #fff;
+      box-shadow: 0 4px 15px rgba(99,179,237,0.3);
+    }
+    .btn-primary:hover:not(:disabled) { box-shadow: 0 6px 25px rgba(99,179,237,0.5); transform: translateY(-1px); }
+    .btn-secondary { background: rgba(255,255,255,0.06); color: var(--text-secondary); border: 1px solid var(--border); }
+    .btn-secondary:hover { background: rgba(255,255,255,0.1); color: var(--text-primary); }
+    .btn:disabled { opacity: 0.4; cursor: not-allowed; transform: none !important; }
+    .btn-danger { background: rgba(252,129,129,0.15); border: 1px solid rgba(252,129,129,0.3); color: var(--accent-red); }
+    .btn-danger:hover { background: rgba(252,129,129,0.25); }
+
+    .controls-row { display: flex; gap: 0.8rem; align-items: center; flex-wrap: wrap; margin-top: 1rem; }
+
+    /* Banners */
+    .banner {
+      border-radius: 10px; padding: 0.8rem 1.2rem; font-size: 0.85rem;
+      display: flex; align-items: flex-start; gap: 0.5rem; margin: 0.8rem 0;
+    }
+    .banner-info    { background: rgba(99,179,237,0.1);  border: 1px solid rgba(99,179,237,0.25);  color: var(--accent-blue); }
+    .banner-success { background: rgba(72,187,120,0.1);  border: 1px solid rgba(72,187,120,0.25);  color: var(--accent-green); }
+    .banner-warning { background: rgba(246,173,85,0.1);  border: 1px solid rgba(246,173,85,0.25);  color: var(--accent-amber); }
+    .banner-error   { background: rgba(252,129,129,0.1); border: 1px solid rgba(252,129,129,0.25); color: var(--accent-red); }
+
+    /* Progress */
+    .progress-wrap { background: rgba(255,255,255,0.06); border-radius: 99px; overflow: hidden; height: 8px; margin: 0.4rem 0; }
+    .progress-bar  { height: 100%; background: linear-gradient(90deg,#63b3ed,#9f7aea); border-radius: 99px; transition: width 0.4s ease; width: 0%; }
+    .progress-label { font-size: 0.78rem; color: var(--text-secondary); margin-bottom: 0.2rem; }
+    #progress-section { display: none; margin-top: 1rem; }
+
+    /* Metrics */
+    .metrics-row { display: grid; grid-template-columns: repeat(auto-fill,minmax(155px,1fr)); gap: 1rem; margin: 1.5rem 0; }
+    .metric-card { background: var(--bg-card); border: 1px solid var(--border); border-radius: 12px; padding: 1rem 1.2rem; transition: all 0.2s; }
+    .metric-card:hover { border-color: var(--border-accent); }
+    .metric-label { font-size: 0.72rem; color: var(--text-secondary); font-weight: 500; text-transform: uppercase; letter-spacing: 0.05em; }
+    .metric-value { font-size: 1.8rem; font-weight: 800; color: var(--accent-blue); line-height: 1.1; margin-top: 0.2rem; }
+
+    /* Expander */
+    .expander { border: 1px solid var(--border); border-radius: 12px; overflow: hidden; margin-bottom: 0.8rem; transition: border-color 0.2s; }
+    .expander:hover { border-color: var(--border-accent); }
+    .expander-header {
+      display: flex; justify-content: space-between; align-items: center;
+      padding: 0.9rem 1.2rem; cursor: pointer; background: var(--bg-card); transition: background 0.2s; user-select: none;
+    }
+    .expander-header:hover { background: var(--bg-card-hover); }
+    .expander-title { font-weight: 700; font-size: 0.9rem; display: flex; align-items: center; gap: 0.5rem; flex-wrap: wrap; }
+    .expander-chevron { transition: transform 0.25s; color: var(--text-muted); font-size: 1.1rem; }
+    .expander.open .expander-chevron { transform: rotate(180deg); }
+    .expander-body { display: none; padding: 1.2rem; border-top: 1px solid var(--border); background: rgba(0,0,0,0.2); }
+    .expander.open .expander-body { display: block; }
+
+    /* Log container */
+    .log-container {
+      background: #050810; border: 1px solid var(--border); border-radius: 10px;
+      padding: 1rem 1.2rem; font-family: 'JetBrains Mono', monospace;
+      font-size: 0.76rem; line-height: 1.9; max-height: 380px; overflow-y: auto; margin-top: 0.8rem;
+    }
+    .log-line-stage   { color: #63b3ed; font-weight: 600; }
+    .log-line-success { color: #48bb78; }
+    .log-line-warning { color: #f6ad55; }
+    .log-line-error   { color: #fc8181; }
+    .log-line-info    { color: #94a3b8; }
+
+    /* Table */
+    .table-wrap { overflow-x: auto; border: 1px solid var(--border); border-radius: 12px; margin-top: 0.6rem; }
+    table { width: 100%; border-collapse: collapse; font-size: 0.83rem; }
+    thead th {
+      background: rgba(99,179,237,0.08); color: var(--accent-blue); font-weight: 700;
+      font-size: 0.74rem; text-transform: uppercase; letter-spacing: 0.06em;
+      padding: 0.7rem 1rem; text-align: left; border-bottom: 1px solid var(--border); white-space: nowrap;
+    }
+    tbody tr { transition: background 0.15s; }
+    tbody tr:hover { background: rgba(255,255,255,0.03); }
+    tbody td {
+      padding: 0.55rem 1rem; border-bottom: 1px solid rgba(255,255,255,0.03);
+      color: var(--text-primary); font-family: 'JetBrains Mono', monospace; font-size: 0.77rem; white-space: nowrap;
+    }
+    tbody tr:last-child td { border-bottom: none; }
+
+    /* Database monitor */
+    .table-pills { display: flex; flex-wrap: wrap; gap: 0.7rem; margin: 1rem 0; }
+    .table-pill {
+      background: var(--bg-card); border: 1px solid var(--border); border-radius: 10px;
+      padding: 0.7rem 1rem; text-align: center; min-width: 110px; cursor: pointer; transition: all 0.2s;
+    }
+    .table-pill:hover, .table-pill.active { background: rgba(99,179,237,0.1); border-color: var(--border-accent); }
+    .table-pill-icon { font-size: 1.2rem; }
+    .table-pill-name { font-weight: 700; color: var(--accent-blue); font-size: 0.8rem; margin-top: 0.2rem; }
+    .table-pill-rows { font-size: 0.68rem; color: var(--text-muted); }
+
+    /* SQL editor */
+    .sql-editor {
+      width: 100%; background: #050810; border: 1px solid var(--border); border-radius: 10px;
+      padding: 1rem; font-family: 'JetBrains Mono', monospace; font-size: 0.82rem;
+      color: var(--text-primary); resize: vertical; min-height: 160px; outline: none; transition: border-color 0.2s; line-height: 1.7;
+    }
+    .sql-editor:focus { border-color: var(--border-accent); }
+
+    select, input[type="number"] {
+      background: var(--bg-secondary); border: 1px solid var(--border); border-radius: 8px;
+      color: var(--text-primary); font-family: 'Inter', sans-serif; font-size: 0.85rem;
+      padding: 0.5rem 0.8rem; outline: none; transition: border-color 0.2s;
+    }
+    select:focus, input[type="number"]:focus { border-color: var(--border-accent); }
+
+    /* Pagination */
+    .pagination { display: flex; align-items: center; gap: 0.4rem; margin-top: 0.8rem; flex-wrap: wrap; }
+    .page-btn {
+      background: var(--bg-card); border: 1px solid var(--border); border-radius: 6px;
+      color: var(--text-secondary); cursor: pointer; padding: 0.3rem 0.7rem;
+      font-size: 0.8rem; font-family: 'Inter', sans-serif; transition: all 0.2s;
+    }
+    .page-btn:hover:not(:disabled), .page-btn.current { background: rgba(99,179,237,0.15); color: var(--accent-blue); border-color: var(--border-accent); }
+    .page-btn:disabled { opacity: 0.3; cursor: not-allowed; }
+    .page-info { font-size: 0.78rem; color: var(--text-muted); margin-left: 0.3rem; }
+
+    /* Download link */
+    .download-link {
+      display: inline-flex; align-items: center; gap: 0.4rem;
+      background: rgba(72,187,120,0.1); border: 1px solid rgba(72,187,120,0.25);
+      border-radius: 8px; color: var(--accent-green); font-size: 0.82rem;
+      font-weight: 600; padding: 0.45rem 0.9rem; text-decoration: none; cursor: pointer; transition: background 0.2s;
+    }
+    .download-link:hover { background: rgba(72,187,120,0.2); }
+
+    /* Tags */
+    .tag { display: inline-block; border-radius: 6px; font-size: 0.66rem; font-weight: 700; padding: 0.1rem 0.45rem; margin-left: 0.3rem; vertical-align: middle; }
+    .tag-success { background: rgba(72,187,120,0.2); color:#48bb78; }
+    .tag-warning { background: rgba(246,173,85,0.2); color:#f6ad55; }
+    .tag-failed  { background: rgba(252,129,129,0.2); color:#fc8181; }
+
+    .mini-label { font-size: 0.72rem; color: var(--text-muted); font-weight: 600; text-transform: uppercase; letter-spacing: 0.08em; margin-bottom: 0.3rem; }
+    hr { border: none; border-top: 1px solid var(--border); margin: 1.8rem 0; }
+
+    .log-status-success { color: #48bb78; font-weight: 700; }
+    .log-status-warning { color: #f6ad55; font-weight: 700; }
+    .log-status-failed  { color: #fc8181; font-weight: 700; }
+
+    .footer { text-align: center; color: #334155; font-size: 0.72rem; padding: 2rem 0 1rem; font-family: 'JetBrains Mono', monospace; border-top: 1px solid var(--border); margin-top: 3rem; }
+
+    @keyframes fadeIn { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: translateY(0); } }
+    .fade-in { animation: fadeIn 0.35s ease forwards; }
+
+    @media (max-width: 768px) {
+      .sidebar { display: none; }
+      .main-area { padding: 1rem 1.2rem 3rem; }
+      .sc-hero { padding: 1.5rem; }
+      .sc-hero-title { font-size: 1.6rem; }
+    }
+
+    ::-webkit-scrollbar { width: 6px; height: 6px; }
+    ::-webkit-scrollbar-track { background: transparent; }
+    ::-webkit-scrollbar-thumb { background: rgba(255,255,255,0.1); border-radius: 99px; }
+    ::-webkit-scrollbar-thumb:hover { background: rgba(255,255,255,0.2); }
+  </style>
+</head>
+<body>
+<div class="app-shell">
+
+  <!-- SIDEBAR -->
+  <aside class="sidebar">
+    <div class="sidebar-brand">
+      <div class="sidebar-icon">&#127963;</div>
+      <div class="sidebar-title">SC-DATA</div>
+      <div class="sidebar-version">ETL Pipeline v1.0.0</div>
+    </div>
+    <div class="section-label">&#128203; Schema Registry</div>
+    <div id="schema-pills"></div>
+    <div class="section-label">&#128452; Database</div>
+    <div class="glass-card" style="padding:0.8rem;">
+      <div style="font-size:0.68rem;color:#64748b;font-weight:600;text-transform:uppercase;letter-spacing:0.08em;">In-Browser DB</div>
+      <div style="font-size:1.1rem;font-weight:800;color:#63b3ed;margin-top:0.2rem;" id="db-size-label">0 baris total</div>
+      <div style="font-size:0.68rem;color:#94a3b8;margin-top:0.15rem;" id="db-conn-label">&#9675; Belum ada data</div>
+    </div>
+    <div class="section-label">&#128193; File Status</div>
+    <div id="file-status-pills"></div>
+  </aside>
+
+  <!-- MAIN -->
+  <main class="main-area">
+
+    <div class="sc-hero">
+      <div class="sc-hero-title">&#127963; SC-DATA Pipeline</div>
+      <div class="sc-hero-subtitle">Smart Campus Data &amp; AI Assistant &middot; ETL Ingestion Engine</div>
+      <div class="sc-version-badge">v1.0.0 &middot; Pure HTML &middot; PapaParse &middot; AlaSQL</div>
+    </div>
+
+    <div class="tabs-bar">
+      <button class="tab-btn active" id="tab-pipeline-btn" onclick="switchTab('pipeline')">&#128640;&nbsp; Pipeline Ingestion</button>
+      <button class="tab-btn" id="tab-monitor-btn" onclick="switchTab('monitor')">&#128269;&nbsp; Database Monitor</button>
+    </div>
+
+    <!-- TAB 1: Pipeline -->
+    <div class="tab-panel active" id="tab-pipeline">
+
+      <div class="sect-label">&#128228; Upload File CSV Akademik</div>
+      <div class="drop-zone" id="drop-zone"
+           ondragover="handleDragOver(event)" ondragleave="handleDragLeave()" ondrop="handleDrop(event)">
+        <input type="file" id="file-input" accept=".csv" multiple onchange="handleFiles(this.files)" />
+        <div class="drop-icon">&#128193;</div>
+        <div class="drop-title">Klik atau seret file CSV ke sini</div>
+        <div class="drop-sub">Pilih satu atau lebih: mahasiswa, dosen, mata_kuliah, krs, nilai, kehadiran</div>
+      </div>
+
+      <div id="buffered-section" style="display:none;">
+        <div class="sect-label">&#128230; File Tersimpan di Session</div>
+        <div class="file-grid" id="file-grid"></div>
+      </div>
+
+      <hr />
+
+      <div class="sect-label">&#9881; Pipeline Control</div>
+      <div class="controls-row">
+        <button class="btn btn-primary" id="btn-run" onclick="runPipeline()" disabled>&#128640; Jalankan Pipeline ETL</button>
+        <button class="btn btn-danger" onclick="resetSession()">&#128465; Reset</button>
+      </div>
+      <div id="run-hint" class="banner banner-info" style="margin-top:0.8rem;">
+        &#8505;&#65039; Upload minimal satu file CSV untuk mengaktifkan pipeline.
+      </div>
+
+      <div id="progress-section">
+        <div class="progress-label" id="progress-label">Memulai pipeline ETL&#8230;</div>
+        <div class="progress-wrap"><div class="progress-bar" id="progress-bar"></div></div>
+      </div>
+
+      <div id="pipeline-results-section" style="display:none;">
+        <div class="sect-label">&#128202; Pipeline Execution Results</div>
+        <div class="metrics-row" id="summary-metrics"></div>
+        <div id="result-cards"></div>
+      </div>
+
+    </div>
+
+    <!-- TAB 2: Monitor -->
+    <div class="tab-panel" id="tab-monitor">
+      <div class="sect-label">&#128452; Database Overview</div>
+      <div id="monitor-empty" class="banner banner-warning">
+        &#9888;&#65039; Belum ada data. Jalankan pipeline ETL terlebih dahulu untuk memuat data.
+      </div>
+      <div id="monitor-content" style="display:none;">
+
+        <div class="metrics-row" id="monitor-metrics"></div>
+
+        <hr />
+        <div class="sect-label">&#128220; Pipeline Audit Log</div>
+        <div class="table-wrap" id="audit-log-wrap"></div>
+
+        <hr />
+        <div class="sect-label">&#128300; Academic Table Browser</div>
+        <div class="table-pills" id="table-pills"></div>
+
+        <div style="display:flex;gap:1rem;align-items:flex-end;flex-wrap:wrap;margin:0.8rem 0;">
+          <div>
+            <div class="mini-label">Pilih Tabel</div>
+            <select id="table-select" onchange="browserPage=1;renderTableBrowser()">
+              <option value="">-- pilih tabel --</option>
+            </select>
+          </div>
+          <div>
+            <div class="mini-label">Baris / Halaman</div>
+            <select id="page-size-select" onchange="browserPage=1;renderTableBrowser()">
+              <option value="50">50</option>
+              <option value="100" selected>100</option>
+              <option value="200">200</option>
+              <option value="500">500</option>
+            </select>
+          </div>
+        </div>
+        <div id="table-browser-area"></div>
+
+        <hr />
+        <div class="sect-label">&#128187; SQL Playground</div>
+        <div class="mini-label">Tulis query SQL (AlaSQL):</div>
+        <textarea class="sql-editor" id="sql-editor" spellcheck="false">-- Contoh: tampilkan semua mahasiswa
+SELECT nim, nama, email, id_prodi
+FROM mahasiswa
+ORDER BY nama
+LIMIT 20;</textarea>
+        <div style="display:flex;gap:0.8rem;margin-top:0.8rem;flex-wrap:wrap;">
+          <button class="btn btn-primary" id="btn-run-sql" onclick="runSQL()">&#9654;&#65039; Eksekusi Query</button>
+          <button class="btn btn-secondary" onclick="resetSQL()">&#128465; Reset Query</button>
+        </div>
+        <div id="sql-result-area" style="margin-top:1rem;"></div>
+
+      </div>
+    </div>
+
+    <div class="footer">
+      SC-DATA &middot; Smart Campus Data &amp; AI Assistant &middot; ETL Pipeline v1.0.0 &middot;
+      Built with HTML &middot; Vanilla JS &middot; PapaParse &middot; AlaSQL
+    </div>
+  </main>
+</div>
+
+<script>
+/* ================================================================
+   SCHEMA REGISTRY  (mirrors sc_data_pipeline/core/config.py)
+================================================================ */
+const SCHEMA_REGISTRY = {
+  mahasiswa:   { required_columns:['nim','nama','email','id_prodi'],                       primary_key:'nim',       numeric_columns:[],              text_columns:['email','id_prodi'],          id_columns:['nim'],                name_columns:['nama']   },
+  dosen:       { required_columns:['nidn','nama','email'],                                  primary_key:'nidn',      numeric_columns:[],              text_columns:['email'],                     id_columns:['nidn'],               name_columns:['nama']   },
+  mata_kuliah: { required_columns:['kode_mk','nama_mk','sks'],                             primary_key:'kode_mk',   numeric_columns:['sks'],         text_columns:[],                            id_columns:['kode_mk'],            name_columns:['nama_mk']},
+  krs:         { required_columns:['id_krs','nim','kode_mk','semester'],                   primary_key:'id_krs',    numeric_columns:[],              text_columns:['semester'],                  id_columns:['id_krs','nim','kode_mk'], name_columns:[]      },
+  nilai:       { required_columns:['id_nilai','id_krs','komponen_nilai','nilai_angka'],    primary_key:'id_nilai',  numeric_columns:['nilai_angka'], text_columns:['komponen_nilai'],            id_columns:['id_nilai','id_krs'],  name_columns:[]         },
+  kehadiran:   { required_columns:['id_absensi','id_krs','pertemuan_ke','status_hadir'],  primary_key:'id_absensi',numeric_columns:['pertemuan_ke'],text_columns:['status_hadir'],              id_columns:['id_absensi','id_krs'],name_columns:[]         },
+};
+const SUPPORTED_FILES = Object.keys(SCHEMA_REGISTRY);
+
+/* ================================================================
+   STATE
+================================================================ */
+const state = {
+  uploadedFiles:   {},
+  pipelineResults: {},
+  loadResults:     {},
+  pipelineRan:     false,
+  lastElapsedMs:   0,
+  db:              {},
+  auditLog:        [],
+};
+
+/* ================================================================
+   ETL ENGINE
+================================================================ */
+function isEmpty(v){ return v===null||v===undefined||String(v).trim()===''||['na','n/a','null','none','nan'].includes(String(v).trim().toLowerCase()); }
+function cleanId(v){ return String(v??'').trim().replace(/[^\w\-]/g,'').toUpperCase(); }
+function toTitle(v){ return String(v??'').trim().replace(/\s+/g,' ').replace(/\w\S*/g,w=>w[0].toUpperCase()+w.slice(1).toLowerCase()); }
+function mkRes(df,status,events,ri,ro,rd){ return {dataframe:df,status,events,rows_in:ri,rows_out:ro,rows_dropped:rd}; }
+
+function stage1Extract(text, fileName){
+  const ev=[];
+  try{
+    const r=Papa.parse(text.trim(),{header:true,skipEmptyLines:true,dynamicTyping:false,transformHeader:h=>h.trim().toLowerCase()});
+    if(r.errors.length&&!r.data.length) throw new Error(r.errors[0].message);
+    ev.push(`Berhasil membaca ${r.data.length} baris dari '${fileName}'.`);
+    return mkRes(r.data,'SUCCESS',ev,r.data.length,r.data.length,0);
+  }catch(e){
+    ev.push(`Gagal mem-parse '${fileName}': ${e.message}`);
+    return mkRes(null,'FAILED',ev,0,0,0);
+  }
+}
+
+function stage2Schema(rows, tbl){
+  const ev=[], sc=SCHEMA_REGISTRY[tbl];
+  if(!sc){ ev.push(`Tabel '${tbl}' tidak ada di schema registry.`); return mkRes(null,'FAILED',ev,rows.length,0,rows.length); }
+  const ex=rows.length?Object.keys(rows[0]):[];
+  const miss=sc.required_columns.filter(c=>!ex.includes(c));
+  if(miss.length){ ev.push(`Schema mismatch '${tbl}': kolom hilang=[${miss.join(', ')}].`); return mkRes(null,'FAILED',ev,rows.length,0,rows.length); }
+  const extra=ex.filter(c=>!sc.required_columns.includes(c));
+  if(extra.length) ev.push(`Kolom tambahan dipertahankan: [${extra.join(', ')}].`);
+  ev.push(`Schema '${tbl}' valid. ${sc.required_columns.length} kolom wajib tersedia.`);
+  return mkRes(rows,'SUCCESS',ev,rows.length,rows.length,0);
+}
+
+function stage3Integrity(rows, tbl){
+  const ev=[], sc=SCHEMA_REGISTRY[tbl], pk=sc.primary_key;
+  let df=[...rows]; const ri=df.length;
+  const before=df.length;
+  df=df.filter(r=>!isEmpty(r[pk]));
+  const nPk=before-df.length;
+  if(nPk>0) ev.push(`Menghapus ${nPk} baris karena PK '${pk}' kosong.`);
+  for(const col of sc.numeric_columns){
+    let filled=0;
+    df=df.map(r=>{ const v=r[col]; if(isEmpty(v)){filled++;return{...r,[col]:0};} const n=parseFloat(v); return{...r,[col]:isNaN(n)?0:n}; });
+    if(filled>0) ev.push(`Mengisi ${filled} kosong di numerik '${col}' dengan 0.`);
+    else df=df.map(r=>{ const n=parseFloat(r[col]); return{...r,[col]:isNaN(n)?0:n}; });
+  }
+  for(const col of sc.text_columns){
+    let filled=0;
+    df=df.map(r=>{ if(isEmpty(r[col])){filled++;return{...r,[col]:'UNKNOWN'};} return r; });
+    if(filled>0) ev.push(`Mengisi ${filled} kosong di teks '${col}' dengan 'UNKNOWN'.`);
+  }
+  if(!ev.length) ev.push('Tidak ada masalah integritas.');
+  return mkRes(df,nPk>0?'WARNING':'SUCCESS',ev,ri,df.length,ri-df.length);
+}
+
+function stage4Dedup(rows, tbl){
+  const ev=[], ri=rows.length, seen=new Set();
+  const df=rows.filter(r=>{ const k=JSON.stringify(r); if(seen.has(k))return false; seen.add(k);return true; });
+  const nd=ri-df.length;
+  ev.push(nd>0?`Menghapus ${nd} baris duplikat dari '${tbl}'.`:'Tidak ada baris duplikat.');
+  return mkRes(df,'SUCCESS',ev,ri,df.length,nd);
+}
+
+function stage5Std(rows, tbl){
+  const ev=[], sc=SCHEMA_REGISTRY[tbl];
+  let df=rows.map(r=>({...r}));
+  for(const col of sc.id_columns){
+    if(df.length&&col in df[0]){ df=df.map(r=>({...r,[col]:cleanId(r[col])})); ev.push(`ID '${col}' -> strip,uppercase.`); }
+  }
+  for(const col of sc.name_columns){
+    if(df.length&&col in df[0]){ df=df.map(r=>({...r,[col]:toTitle(r[col])})); ev.push(`Nama '${col}' -> Title Case.`); }
+  }
+  if(!ev.length) ev.push('Tidak ada kolom ID/Nama untuk distandarisasi.');
+  return mkRes(df,'SUCCESS',ev,df.length,df.length,0);
+}
+
+function runPipeline_transform(csvText, fileName, tbl){
+  const ev=[];
+  let drop=0;
+
+  ev.push('---- [STAGE 1 / EXTRACT] ----');
+  const s1=stage1Extract(csvText,fileName); ev.push(...s1.events);
+  if(s1.status==='FAILED'||!s1.dataframe) return mkRes(null,'FAILED',ev,0,0,0);
+  let df=s1.dataframe; const ri=s1.rows_in;
+
+  ev.push('---- [STAGE 2 / SCHEMA ENFORCEMENT] ----');
+  const s2=stage2Schema(df,tbl); ev.push(...s2.events);
+  if(s2.status==='FAILED'||!s2.dataframe) return mkRes(null,'FAILED',ev,ri,0,ri);
+  df=s2.dataframe;
+
+  ev.push('---- [STAGE 3 / STRUCTURAL INTEGRITY] ----');
+  const s3=stage3Integrity(df,tbl); ev.push(...s3.events); drop+=s3.rows_dropped; df=s3.dataframe;
+
+  ev.push('---- [STAGE 4 / DEDUPLICATION] ----');
+  const s4=stage4Dedup(df,tbl); ev.push(...s4.events); drop+=s4.rows_dropped; df=s4.dataframe;
+
+  ev.push('---- [STAGE 5 / STANDARDISATION] ----');
+  const s5=stage5Std(df,tbl); ev.push(...s5.events); df=s5.dataframe;
+
+  const status=(s3.status==='WARNING'||s1.status==='WARNING')?'WARNING':'SUCCESS';
+  ev.push(`---- [PIPELINE SELESAI] ${df.length} baris siap (${drop} dihapus) ----`);
+  return mkRes(df,status,ev,ri,df.length,drop);
+}
+
+/* ================================================================
+   FILE HANDLING
+================================================================ */
+function handleDragOver(e){ e.preventDefault(); document.getElementById('drop-zone').classList.add('drag-over'); }
+function handleDragLeave(){ document.getElementById('drop-zone').classList.remove('drag-over'); }
+function handleDrop(e){ e.preventDefault(); handleDragLeave(); handleFiles(e.dataTransfer.files); }
+
+function handleFiles(list){
+  if(!list||!list.length) return;
+  for(const f of list){
+    const raw=f.name.replace(/\.csv$/i,'').toLowerCase().trim();
+    let matched=SCHEMA_REGISTRY[raw]?raw:null;
+    if(!matched){ for(const t of SUPPORTED_FILES){ if(t.includes(raw)||raw.includes(t)){matched=t;break;} } }
+    if(!matched){ showBanner('warning',`File "${esc(f.name)}" tidak cocok dengan skema. Dilewati.`); continue; }
+    const tbl=matched;
+    const reader=new FileReader();
+    reader.onload=ev=>{ state.uploadedFiles[tbl]={name:f.name,text:ev.target.result,size:f.size}; renderFiles(); updateBtn(); renderSideStatus(); };
+    reader.readAsText(f,'UTF-8');
+  }
+}
+
+/* ================================================================
+   PIPELINE RUN
+================================================================ */
+async function runPipeline(){
+  const files=Object.entries(state.uploadedFiles);
+  if(!files.length) return;
+  state.pipelineResults={}; state.loadResults={}; state.pipelineRan=false;
+  document.getElementById('pipeline-results-section').style.display='none';
+  document.getElementById('result-cards').innerHTML='';
+  document.getElementById('summary-metrics').innerHTML='';
+  document.getElementById('progress-section').style.display='block';
+  document.getElementById('run-hint').style.display='none';
+  document.getElementById('btn-run').disabled=true;
+  const t0=performance.now();
+
+  for(let i=0;i<files.length;i++){
+    const[tbl,fo]=files[i];
+    const fn=`${tbl}.csv`;
+    setProgress(Math.round(i/files.length*95),`[${i+1}/${files.length}] Memproses ${fn}...`);
+    await new Promise(r=>setTimeout(r,30));
+
+    let tr;
+    try{ tr=runPipeline_transform(fo.text,fn,tbl); }
+    catch(e){ tr=mkRes(null,'FAILED',[`Exception: ${e.message}`],0,0,0); }
+    state.pipelineResults[tbl]=tr;
+
+    let lr={ok:false,rows_loaded:0,message:'Tidak di-load karena transform gagal.'};
+    if((tr.status==='SUCCESS'||tr.status==='WARNING')&&tr.dataframe&&tr.dataframe.length){
+      state.db[tbl]=tr.dataframe;
+      lr={ok:true,rows_loaded:tr.dataframe.length,message:`${tr.dataframe.length} baris di-load ke '${tbl}'.`};
+    }
+    state.loadResults[tbl]=lr;
+
+    state.auditLog.unshift({
+      id:state.auditLog.length+1,
+      timestamp:new Date().toISOString().slice(0,19).replace('T',' '),
+      file_name:fn, status:tr.status,
+      rows_processed:lr.rows_loaded, rows_failed:tr.rows_dropped,
+    });
+  }
+
+  state.lastElapsedMs=performance.now()-t0;
+  state.pipelineRan=true;
+  setProgress(100,'Pipeline selesai!');
+  await new Promise(r=>setTimeout(r,700));
+  document.getElementById('progress-section').style.display='none';
+  document.getElementById('btn-run').disabled=false;
+  document.getElementById('run-hint').style.display='';
+  renderResults();
+  renderSideStatus();
+  updateDBStatus();
+  syncAlaSQL();
+}
+
+function setProgress(p,l){ document.getElementById('progress-bar').style.width=p+'%'; document.getElementById('progress-label').textContent=l; }
+
+/* ================================================================
+   RENDER RESULTS
+================================================================ */
+function renderResults(){
+  if(!state.pipelineRan) return;
+  const res=state.pipelineResults, lr=state.loadResults;
+  const totLoad=Object.values(lr).reduce((a,b)=>a+b.rows_loaded,0);
+  const totDrop=Object.values(res).reduce((a,b)=>a+b.rows_dropped,0);
+  const ok=Object.values(res).filter(r=>r.status==='SUCCESS').length;
+  const warn=Object.values(res).filter(r=>r.status==='WARNING').length;
+  const fail=Object.values(res).filter(r=>r.status==='FAILED').length;
+
+  document.getElementById('summary-metrics').innerHTML=[
+    mCard('Waktu Eksekusi',`${state.lastElapsedMs.toFixed(0)} ms`),
+    mCard('Baris Dimuat',totLoad.toLocaleString()),
+    mCard('Baris Dihapus',totDrop.toLocaleString()),
+    mCard('Sukses',`${ok} file`),
+    mCard('Warning / Gagal',`${warn} / ${fail}`),
+  ].join('');
+
+  const cont=document.getElementById('result-cards'); cont.innerHTML='';
+  for(const[tbl,tr] of Object.entries(res)){
+    const load=lr[tbl]||{};
+    const icon=tr.status==='SUCCESS'?'&#9989;':tr.status==='WARNING'?'&#9888;&#65039;':'&#10060;';
+    const open=tr.status!=='SUCCESS';
+    const el=document.createElement('div');
+    el.className='expander fade-in'+(open?' open':'');
+    el.id='exp-'+tbl;
+    el.innerHTML=`
+      <div class="expander-header" onclick="toggleExp('exp-${tbl}')">
+        <div class="expander-title">
+          ${icon} <strong>${tbl}.csv</strong>
+          <span class="tag tag-${tr.status.toLowerCase()}">${tr.status}</span>
+          <span style="font-size:0.77rem;color:#94a3b8;font-weight:400;">${tr.rows_in} masuk &rarr; ${tr.rows_out} bersih &rarr; ${load.rows_loaded||0} di-load</span>
+        </div>
+        <span class="expander-chevron">&#9660;</span>
+      </div>
+      <div class="expander-body">
+        <div class="metrics-row" style="grid-template-columns:repeat(4,1fr);">
+          ${mCard('Baris Masuk',tr.rows_in)}${mCard('Baris Bersih',tr.rows_out)}
+          ${mCard('Baris Dihapus',tr.rows_dropped)}${mCard('Baris Di-load',load.rows_loaded||0)}
+        </div>
+        <div style="font-weight:700;font-size:0.85rem;margin-top:1rem;">Pipeline Event Log:</div>
+        <div class="log-container">${buildLogHtml(tr.events)}</div>
+        ${tr.dataframe&&tr.dataframe.length ? buildTblHtml(tr.dataframe.slice(0,5),`Preview 5 baris dari ${tr.dataframe.length}`) : ''}
+        ${load.ok
+          ? `<div class="banner banner-success" style="margin-top:0.8rem;">&#128452; ${esc(load.message)}</div>`
+          : `<div class="banner banner-error"   style="margin-top:0.8rem;">&#10060; Load Error: ${esc(load.message||'Gagal.')}</div>`}
+      </div>`;
+    cont.appendChild(el);
+  }
+  document.getElementById('pipeline-results-section').style.display='block';
+}
+
+function mCard(l,v){ return `<div class="metric-card"><div class="metric-label">${l}</div><div class="metric-value">${v}</div></div>`; }
+function buildLogHtml(ev){
+  return ev.map(e=>{
+    let cls='log-line-info';
+    if(/STAGE|PIPELINE/.test(e)) cls='log-line-stage';
+    else if(/Gagal|FAILED|gagal|Error|Exception/.test(e)) cls='log-line-error';
+    else if(/Menghapus|Warning|kosong|duplikat/.test(e)) cls='log-line-warning';
+    else if(/Standardisasi|valid|Berhasil|tersedia/.test(e)) cls='log-line-success';
+    return `<div class="${cls}">&gt; ${esc(e)}</div>`;
+  }).join('');
+}
+function buildTblHtml(rows,caption=''){
+  if(!rows||!rows.length) return '';
+  const cols=Object.keys(rows[0]);
+  const head=cols.map(c=>`<th>${esc(c)}</th>`).join('');
+  const body=rows.map(r=>'<tr>'+cols.map(c=>`<td>${esc(String(r[c]??''))}</td>`).join('')+'</tr>').join('');
+  return `${caption?`<div style="font-weight:700;font-size:0.85rem;margin:1rem 0 0.4rem;">${caption}:</div>`:''}
+          <div class="table-wrap"><table><thead><tr>${head}</tr></thead><tbody>${body}</tbody></table></div>`;
+}
+function toggleExp(id){ document.getElementById(id).classList.toggle('open'); }
+
+/* ================================================================
+   RESET
+================================================================ */
+function resetSession(){
+  state.uploadedFiles={}; state.pipelineResults={}; state.loadResults={};
+  state.pipelineRan=false; state.lastElapsedMs=0;
+  document.getElementById('file-input').value='';
+  renderFiles(); updateBtn(); renderSideStatus();
+  document.getElementById('pipeline-results-section').style.display='none';
+  document.getElementById('run-hint').style.display='';
+  document.getElementById('progress-section').style.display='none';
+}
+
+/* ================================================================
+   SIDEBAR
+================================================================ */
+function renderSchemaPills(){
+  document.getElementById('schema-pills').innerHTML=SUPPORTED_FILES.map(t=>{
+    const s=SCHEMA_REGISTRY[t];
+    return `<div class="schema-pill">
+      <div class="schema-pill-name">&#128196; ${t}.csv</div>
+      <div class="schema-pill-cols">PK: ${s.primary_key}<br/>${s.required_columns.join(', ')}</div>
+    </div>`;
+  }).join('');
+}
+
+function renderSideStatus(){
+  document.getElementById('file-status-pills').innerHTML=SUPPORTED_FILES.map(t=>{
+    if(state.pipelineResults[t]){
+      const r=state.pipelineResults[t];
+      const cls=r.status==='SUCCESS'?'pill-success':r.status==='WARNING'?'pill-warning':'pill-failed';
+      const ic=r.status==='SUCCESS'?'&#9989;':r.status==='WARNING'?'&#9888;':'&#10060;';
+      return `<div class="file-status-pill ${cls}">${ic} ${t} (${r.rows_out} rows)</div>`;
+    }
+    if(state.uploadedFiles[t]) return `<div class="file-status-pill pill-pending">&#128228; ${t} (queued)</div>`;
+    return `<div class="file-status-pill pill-pending">&#9675; ${t}</div>`;
+  }).join('');
+}
+
+function updateDBStatus(){
+  const tot=Object.values(state.db).reduce((a,arr)=>a+arr.length,0);
+  const has=Object.keys(state.db).length>0;
+  document.getElementById('db-size-label').textContent=`${tot.toLocaleString()} baris total`;
+  document.getElementById('db-conn-label').innerHTML=has?'<span style="color:#48bb78">&#9679; Connected</span>':'&#9675; Belum ada data';
+}
+
+/* ================================================================
+   UPLOADED FILES
+================================================================ */
+function renderFiles(){
+  const buf=state.uploadedFiles, has=Object.keys(buf).length>0;
+  document.getElementById('buffered-section').style.display=has?'':'none';
+  const grid=document.getElementById('file-grid'); grid.innerHTML='';
+  for(const[t,f] of Object.entries(buf)){
+    const c=document.createElement('div'); c.className='file-card fade-in';
+    c.innerHTML=`<button class="file-card-remove" onclick="rmFile('${t}')">&#10005;</button>
+      <div class="file-card-icon">&#128196;</div>
+      <div class="file-card-name">${t}.csv</div>
+      <div class="file-card-size">${(f.size/1024).toFixed(1)} KB</div>`;
+    grid.appendChild(c);
+  }
+}
+function rmFile(t){ delete state.uploadedFiles[t]; renderFiles(); updateBtn(); renderSideStatus(); }
+function updateBtn(){
+  const has=Object.keys(state.uploadedFiles).length>0;
+  document.getElementById('btn-run').disabled=!has;
+  document.getElementById('run-hint').style.display=has?'none':'';
+}
+
+/* ================================================================
+   TABS
+================================================================ */
+function switchTab(tab){
+  document.querySelectorAll('.tab-panel').forEach(p=>p.classList.remove('active'));
+  document.querySelectorAll('.tab-btn').forEach(b=>b.classList.remove('active'));
+  document.getElementById(`tab-${tab}`).classList.add('active');
+  document.getElementById(`tab-${tab}-btn`).classList.add('active');
+  if(tab==='monitor') renderMonitor();
+}
+
+/* ================================================================
+   DATABASE MONITOR
+================================================================ */
+let browserPage=1;
+
+function renderMonitor(){
+  const has=Object.keys(state.db).length>0;
+  document.getElementById('monitor-empty').style.display=has?'none':'';
+  document.getElementById('monitor-content').style.display=has?'':'none';
+  if(!has) return;
+  const tot=Object.values(state.db).reduce((a,arr)=>a+arr.length,0);
+  const last=state.auditLog[0]?.timestamp||'Belum ada';
+  document.getElementById('monitor-metrics').innerHTML=[
+    mCard('Total Tabel',Object.keys(state.db).length),
+    mCard('Total Baris',tot.toLocaleString()),
+    mCard('Pipeline Terakhir',last),
+  ].join('');
+  renderAuditLog();
+  renderTablePills();
+  const sel=document.getElementById('table-select');
+  const prev=sel.value;
+  sel.innerHTML='<option value="">-- pilih tabel --</option>'+
+    Object.keys(state.db).map(t=>`<option value="${t}"${t===prev?' selected':''}>${t}</option>`).join('');
+  if(prev&&state.db[prev]) renderTableBrowser();
+}
+
+function renderAuditLog(){
+  const log=state.auditLog;
+  if(!log.length){ document.getElementById('audit-log-wrap').innerHTML='<div class="banner banner-info">Belum ada log.</div>'; return; }
+  const cols=['id','timestamp','file_name','status','rows_processed','rows_failed'];
+  const head=cols.map(c=>`<th>${c}</th>`).join('');
+  const body=log.slice(0,50).map(r=>'<tr>'+cols.map(c=>{
+    const v=String(r[c]??'');
+    if(c==='status'){
+      const cls=r.status==='SUCCESS'?'log-status-success':r.status==='WARNING'?'log-status-warning':'log-status-failed';
+      return `<td><span class="${cls}">${esc(v)}</span></td>`;
+    }
+    return `<td>${esc(v)}</td>`;
+  }).join('')+'</tr>').join('');
+  document.getElementById('audit-log-wrap').innerHTML=`<table><thead><tr>${head}</tr></thead><tbody>${body}</tbody></table>`;
+}
+
+function renderTablePills(){
+  document.getElementById('table-pills').innerHTML=Object.entries(state.db).map(([t,rows])=>
+    `<div class="table-pill" id="pill-${t}" onclick="selTable('${t}')">
+      <div class="table-pill-icon">&#128202;</div>
+      <div class="table-pill-name">${t}</div>
+      <div class="table-pill-rows">${rows.length.toLocaleString()} baris</div>
+    </div>`).join('');
+}
+
+function selTable(t){
+  document.getElementById('table-select').value=t;
+  browserPage=1; renderTableBrowser();
+  document.querySelectorAll('.table-pill').forEach(p=>p.classList.toggle('active',p.id===`pill-${t}`));
+}
+
+function renderTableBrowser(){
+  const t=document.getElementById('table-select').value;
+  const area=document.getElementById('table-browser-area');
+  if(!t||!state.db[t]){ area.innerHTML=''; return; }
+  const all=state.db[t], ps=parseInt(document.getElementById('page-size-select').value)||100;
+  const tp=Math.max(1,Math.ceil(all.length/ps));
+  if(browserPage>tp) browserPage=tp;
+  if(browserPage<1)  browserPage=1;
+  const rows=all.slice((browserPage-1)*ps, browserPage*ps);
+  const from=(browserPage-1)*ps+1, to=Math.min(browserPage*ps,all.length);
+  area.innerHTML=`
+    <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:0.5rem;margin-bottom:0.3rem;">
+      <span style="font-size:0.83rem;color:#94a3b8;">
+        Tabel: <strong style="color:#63b3ed;">${t}</strong> | Baris ${from}&ndash;${to} dari ${all.length.toLocaleString()}
+      </span>
+      <span class="download-link" onclick="dlTable('${t}')">&#11015;&#65039; Download CSV</span>
+    </div>
+    ${buildTblHtml(rows)}
+    ${buildPagination(browserPage,tp)}`;
+}
+
+function buildPagination(cur,tot){
+  if(tot<=1) return '';
+  const pages=[];
+  for(let i=Math.max(1,cur-2);i<=Math.min(tot,cur+2);i++) pages.push(i);
+  const btn=(n,l)=>`<button class="page-btn${n===cur?' current':''}" onclick="browserPage=${n};renderTableBrowser()">${l||n}</button>`;
+  return `<div class="pagination">
+    ${cur>1?btn(1,'&laquo;')+btn(cur-1,'&lsaquo;'):''}
+    ${pages.map(n=>btn(n)).join('')}
+    ${cur<tot?btn(cur+1,'&rsaquo;')+btn(tot,'&raquo;'):''}
+    <span class="page-info">Hal. ${cur} / ${tot}</span>
+  </div>`;
+}
+
+function dlTable(t){
+  const rows=state.db[t]; if(!rows||!rows.length) return;
+  triggerDL(Papa.unparse(rows),`${t}_export.csv`,'text/csv');
+}
+
+/* ================================================================
+   SQL PLAYGROUND
+================================================================ */
+function syncAlaSQL(){
+  for(const[t,rows] of Object.entries(state.db)){
+    try{
+      alasql(`DROP TABLE IF EXISTS \`${t}\``);
+      alasql(`CREATE TABLE \`${t}\``);
+      alasql.tables[t].data=rows;
+    }catch(e){}
+  }
+}
+
+function runSQL(){
+  const q=document.getElementById('sql-editor').value.trim();
+  const area=document.getElementById('sql-result-area');
+  if(!q) return;
+  const t0=performance.now();
+  try{
+    const res=alasql(q);
+    const el=(performance.now()-t0).toFixed(1);
+    if(Array.isArray(res)){
+      const preview=res.slice(0,2000);
+      area.innerHTML=`
+        <div class="banner banner-success">&#9989; Query berhasil dalam <strong>${el} ms</strong> &mdash; ${res.length.toLocaleString()} baris dikembalikan.</div>
+        ${buildTblHtml(preview)}
+        ${res.length>2000?`<div class="banner banner-warning">&#9888; Ditampilkan 2000 dari ${res.length} baris.</div>`:''}
+        ${res.length?`<div style="margin-top:0.6rem;"><span class="download-link" onclick='dlSQL(this)' data-json='${esc(JSON.stringify(res.slice(0,5000)))}'>&#11015;&#65039; Download hasil query (${res.length} baris)</span></div>`:''}`;
+    } else {
+      area.innerHTML=`<div class="banner banner-success">&#9989; Eksekusi selesai. Hasil: <code>${JSON.stringify(res)}</code></div>`;
+    }
+  }catch(e){
+    area.innerHTML=`<div class="banner banner-error">&#10060; Query error: ${esc(String(e.message||e))}</div>`;
+  }
+}
+
+function dlSQL(el){
+  try{ const d=JSON.parse(el.dataset.json||'[]'); triggerDL(Papa.unparse(d),'query_result.csv','text/csv'); }catch(e){}
+}
+
+function resetSQL(){
+  document.getElementById('sql-editor').value='-- Contoh: tampilkan semua mahasiswa\nSELECT nim, nama, email, id_prodi\nFROM mahasiswa\nORDER BY nama\nLIMIT 20;';
+  document.getElementById('sql-result-area').innerHTML='';
+}
+
+/* ================================================================
+   UTILITIES
+================================================================ */
+function esc(s){ return String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;'); }
+
+function showBanner(type,html){
+  const b=document.createElement('div');
+  b.className=`banner banner-${type} fade-in`;
+  b.style.margin='0.6rem 0';
+  b.innerHTML=html;
+  document.getElementById('drop-zone').insertAdjacentElement('afterend',b);
+  setTimeout(()=>b.remove(),5000);
+}
+
+function triggerDL(content,filename,mime){
+  const blob=new Blob([content],{type:mime});
+  const url=URL.createObjectURL(blob);
+  const a=document.createElement('a');
+  a.href=url; a.download=filename;
+  document.body.appendChild(a); a.click();
+  document.body.removeChild(a); URL.revokeObjectURL(url);
+}
+
+/* ================================================================
+   INIT
+================================================================ */
+renderSchemaPills();
+renderSideStatus();
+updateDBStatus();
+</script>
+</body>
+</html>
