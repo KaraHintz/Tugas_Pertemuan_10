@@ -1,0 +1,35 @@
+# SC-DATA: Smart Campus ETL Pipeline — .gitignore
+
+# Python
+__pycache__/
+*.py[cod]
+*.pyo
+*.pyd
+.Python
+*.egg-info/
+dist/
+build/
+
+# Virtual environments
+.venv/
+venv/
+env/
+
+# DuckDB database files (generated at runtime)
+*.duckdb
+*.duckdb.wal
+
+# Streamlit cache
+.streamlit/secrets.toml
+
+# Sample data (generated locally, not committed)
+sample_data/
+
+# OS
+.DS_Store
+Thumbs.db
+
+# IDE
+.vscode/
+.idea/
+*.swp
